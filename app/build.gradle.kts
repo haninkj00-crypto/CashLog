@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.cashlog"
+    namespace = "com.example.eurolog"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.cashlog"
+        applicationId = "com.example.eurolog"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

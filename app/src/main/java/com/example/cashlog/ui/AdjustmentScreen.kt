@@ -8,41 +8,51 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.cashlog.CashLogViewModel
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.model.Denomination
 import com.example.cashlog.model.TransactionType
 import com.example.cashlog.ui.components.KeypadDenominationGrid
-import java.text.NumberFormat
-import java.util.*
+import com.example.cashlog.util.formatEuroCents
 
 @Composable
 fun AdjustmentScreen(
     viewModel: CashLogViewModel,
-    onAdjustmentComplete: () -> Unit
+    onAdjustmentComplete: (CashWallet) -> Unit,
+    initialWallet: CashWallet = CashWallet.BILLS
 ) {
-    var counts by remember { mutableStateOf<Map<Denomination, Int>>(Denomination.values().associateWith { 0 }) }
-    var isAdjustment by remember { mutableStateOf(false) }
-    val defaultPreset by viewModel.defaultAdjustmentPreset.collectAsState(initial = emptyMap())
+    var selectedWallet by remember { mutableStateOf(initialWallet) }
+    var countsByWallet by remember {
+        mutableStateOf(
+            CashWallet.values().associateWith { wallet ->
+                Denomination.forWallet(wallet).associateWith { 0 }
+            }
+        )
+    }
+    val counts = countsByWallet[selectedWallet] ?: emptyMap()
+    val transactions by viewModel.allTransactions.collectAsState()
+    val isAdjustment = transactions.any { transaction ->
+        transaction.type == TransactionType.INITIAL &&
+            transaction.counts.keys.any { it.wallet == selectedWallet }
+    }
+    val defaultPresets by viewModel.defaultAdjustmentPresets.collectAsState(
+        initial = CashWallet.values().associateWith { emptyMap() }
+    )
+    val defaultPreset = defaultPresets[selectedWallet] ?: emptyMap()
     val walletState by viewModel.walletState.collectAsState()
     
-    LaunchedEffect(Unit) {
-        isAdjustment = viewModel.hasInitialTransaction()
-    }
-
     // Calculate Diffs: Input Value - Current Local Count
-    val diffs = remember(counts, walletState) {
-        Denomination.values().associateWith { denom ->
+    val diffs = remember(counts, walletState, selectedWallet) {
+        Denomination.forWallet(selectedWallet).associateWith { denom ->
             (counts[denom] ?: 0) - (walletState[denom] ?: 0)
         }
     }
 
     var targetTotal = 0L
     var deltaTotal = 0L
-    for (denom in Denomination.values()) {
-        targetTotal += denom.faceValue.toLong() * (counts[denom] ?: 0)
-        deltaTotal += denom.faceValue.toLong() * (diffs[denom] ?: 0)
+    for (denom in Denomination.forWallet(selectedWallet)) {
+        targetTotal += denom.faceValueCents.toLong() * (counts[denom] ?: 0)
+        deltaTotal += denom.faceValueCents.toLong() * (diffs[denom] ?: 0)
     }
-
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.KOREA)
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(
@@ -51,16 +61,30 @@ fun AdjustmentScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (isAdjustment) "Manual Reconciliation" else "Initial Setup",
+                text = if (isAdjustment) "${selectedWallet.label} Reconcile" else "${selectedWallet.label} Setup",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
             
-            if (defaultPreset.isNotEmpty()) {
-                TextButton(onClick = { counts = defaultPreset }) {
+            if (defaultPreset.values.any { it != 0 }) {
+                TextButton(onClick = {
+                    countsByWallet = countsByWallet.toMutableMap().apply {
+                        this[selectedWallet] = defaultPreset
+                    }
+                }) {
                     Text("Load Preset")
                 }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CashWallet.values().forEach { wallet ->
+                FilterChip(
+                    selected = selectedWallet == wallet,
+                    onClick = { selectedWallet = wallet },
+                    label = { Text(wallet.label) }
+                )
             }
         }
         
@@ -75,10 +99,11 @@ fun AdjustmentScreen(
         KeypadDenominationGrid(
             counts = counts,
             onCountChange = { denom, count ->
-                val newMap = HashMap(counts)
-                newMap[denom] = count
-                counts = newMap
+                countsByWallet = countsByWallet.toMutableMap().apply {
+                    this[selectedWallet] = counts.toMutableMap().apply { this[denom] = count }
+                }
             },
+            wallet = selectedWallet,
             modifier = Modifier.weight(1f),
             diffs = if (isAdjustment) diffs else null
         )
@@ -89,13 +114,13 @@ fun AdjustmentScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Target Total: ${currencyFormatter.format(targetTotal)}",
+                    text = "Target Total: ${formatEuroCents(targetTotal)}",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 if (isAdjustment) {
                     Text(
-                        text = "Net Change (Delta): ${if (deltaTotal >= 0) "+" else ""}${currencyFormatter.format(deltaTotal)}",
+                        text = "Net Change (Delta): ${if (deltaTotal >= 0) "+" else ""}${formatEuroCents(deltaTotal)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (deltaTotal >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
@@ -106,12 +131,15 @@ fun AdjustmentScreen(
         Button(
             onClick = {
                 // CRITICAL FIX: Pass 'diffs' (Delta) for saving, not absolute target 'counts'
-                viewModel.setPendingCounts(if (isAdjustment) diffs else counts)
-                viewModel.saveTransaction(if (isAdjustment) TransactionType.ADJUSTMENT else TransactionType.INITIAL)
-                onAdjustmentComplete()
+                viewModel.setPendingCounts(if (isAdjustment) diffs else counts, selectedWallet)
+                viewModel.saveTransaction(
+                    type = if (isAdjustment) TransactionType.ADJUSTMENT else TransactionType.INITIAL,
+                    wallet = selectedWallet,
+                    onSaved = { onAdjustmentComplete(selectedWallet) }
+                )
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = targetTotal > 0 || (isAdjustment && deltaTotal != 0L)
+            enabled = !isAdjustment || targetTotal > 0 || deltaTotal != 0L
         ) {
             Text(if (isAdjustment) "Save Reconciliation" else "Finish Setup")
         }

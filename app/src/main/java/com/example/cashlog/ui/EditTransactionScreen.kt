@@ -14,11 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.cashlog.CashLogViewModel
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.model.Denomination
 import com.example.cashlog.model.TransactionType
 import com.example.cashlog.ui.components.KeypadDenominationGrid
-import java.text.NumberFormat
-import java.util.*
+import com.example.cashlog.util.formatEuroCents
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,12 +40,11 @@ fun EditTransactionScreen(
         return
     }
 
+    val wallet = transaction.counts.keys.firstOrNull()?.wallet ?: CashWallet.BILLS
     var editedCounts by remember { mutableStateOf<Map<Denomination, Int>>(transaction.counts) }
     var editedMemo by remember { mutableStateOf(transaction.memo ?: "") }
     var editedType by remember { mutableStateOf(transaction.type) }
     var isAdjustment by remember { mutableStateOf(transaction.type == TransactionType.ADJUSTMENT || transaction.type == TransactionType.INITIAL) }
-
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.KOREA)
 
     if (showDeleteConfirm) {
         AlertDialog(
@@ -100,7 +99,7 @@ fun EditTransactionScreen(
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Current Wallet State",
+                            text = "${wallet.label} State",
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -112,7 +111,7 @@ fun EditTransactionScreen(
                     
                     AnimatedVisibility(visible = showInventory) {
                         Column(modifier = Modifier.padding(top = 8.dp)) {
-                            Denomination.values().toList().chunked(3).forEach { rowDenoms ->
+                            Denomination.forWallet(wallet).chunked(3).forEach { rowDenoms ->
                                 Row(modifier = Modifier.fillMaxWidth()) {
                                     rowDenoms.forEach { d ->
                                         Text(
@@ -168,6 +167,7 @@ fun EditTransactionScreen(
                     newMap[denom] = count
                     editedCounts = newMap
                 },
+                wallet = wallet,
                 modifier = Modifier.weight(1f)
             )
 
@@ -181,8 +181,8 @@ fun EditTransactionScreen(
             Button(
                 onClick = {
                     var total = 0L
-                    for (denom in Denomination.values()) {
-                        total += denom.faceValue.toLong() * (editedCounts[denom] ?: 0)
+                    for (denom in Denomination.forWallet(wallet)) {
+                        total += denom.faceValueCents.toLong() * (editedCounts[denom] ?: 0)
                     }
                     val updated = transaction.copy(
                         type = if (isAdjustment) TransactionType.ADJUSTMENT else editedType,

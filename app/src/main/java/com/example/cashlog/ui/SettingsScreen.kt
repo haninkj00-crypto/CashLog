@@ -8,20 +8,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.cashlog.CashLogViewModel
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.model.Denomination
 import com.example.cashlog.ui.components.KeypadDenominationGrid
-import java.text.NumberFormat
-import java.util.*
+import com.example.cashlog.util.formatEuroCents
 
 @Composable
 fun SettingsScreen(
     viewModel: CashLogViewModel
 ) {
-    val defaultPreset by viewModel.defaultAdjustmentPreset.collectAsState(initial = emptyMap())
-    var editedPreset by remember(defaultPreset) { mutableStateOf(defaultPreset) }
-    
-    val total = editedPreset.entries.sumOf { it.key.faceValue.toLong() * it.value }
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.KOREA)
+    val defaultPresets by viewModel.defaultAdjustmentPresets.collectAsState(
+        initial = CashWallet.values().associateWith { emptyMap() }
+    )
+    var selectedWallet by remember { mutableStateOf(CashWallet.BILLS) }
+    var editedPresets by remember(defaultPresets) { mutableStateOf(defaultPresets) }
+    val editedPreset = editedPresets[selectedWallet] ?: emptyMap()
+    val total = editedPreset.entries.sumOf { it.key.faceValueCents.toLong() * it.value }
 
     Column(
         modifier = Modifier
@@ -35,18 +37,29 @@ fun SettingsScreen(
         )
         
         Text(
-            text = "Define your default daily-reset cash amounts. This preset can be applied quickly in the Reconcile screen.",
+            text = "Define separate starting-cash presets for bills and coins.",
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(vertical = 8.dp)
         )
 
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CashWallet.values().forEach { wallet ->
+                FilterChip(
+                    selected = selectedWallet == wallet,
+                    onClick = { selectedWallet = wallet },
+                    label = { Text(wallet.label) }
+                )
+            }
+        }
+
         KeypadDenominationGrid(
             counts = editedPreset,
             onCountChange = { denom, count ->
-                val newMap = editedPreset.toMutableMap()
-                newMap[denom] = count
-                editedPreset = newMap
+                editedPresets = editedPresets.toMutableMap().apply {
+                    this[selectedWallet] = editedPreset.toMutableMap().apply { this[denom] = count }
+                }
             },
+            wallet = selectedWallet,
             modifier = Modifier.weight(1f)
         )
 
@@ -55,7 +68,7 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.secondaryContainer
         ) {
             Text(
-                text = "Preset Total: ${currencyFormatter.format(total)}",
+                text = "${selectedWallet.label} Preset Total: ${formatEuroCents(total)}",
                 modifier = Modifier.padding(16.dp),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
@@ -64,7 +77,7 @@ fun SettingsScreen(
 
         Button(
             onClick = {
-                viewModel.saveDefaultAdjustmentPreset(editedPreset)
+                viewModel.saveDefaultAdjustmentPreset(selectedWallet, editedPreset)
             },
             modifier = Modifier.fillMaxWidth()
         ) {

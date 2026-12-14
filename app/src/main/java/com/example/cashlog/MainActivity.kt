@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
@@ -30,6 +31,7 @@ import com.example.cashlog.ui.MainScreen
 import com.example.cashlog.ui.AdjustmentScreen
 import com.example.cashlog.ui.SettingsScreen
 import com.example.cashlog.ui.theme.CashLogTheme
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.util.ExportUtils
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.flow.collectLatest
@@ -99,14 +101,14 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { 
                                 selectedCharset = Charsets.UTF_8
                                 showExportDialog = false
-                                createDocumentLauncher.launch("CashLog_${System.currentTimeMillis()}.csv")
+                                createDocumentLauncher.launch("EuroLog_${System.currentTimeMillis()}.csv")
                             }) { Text("UTF-8 (Modern)") }
                         },
                         dismissButton = {
                             TextButton(onClick = { 
                                 selectedCharset = Charset.forName("x-windows-949")
                                 showExportDialog = false
-                                createDocumentLauncher.launch("CashLog_${System.currentTimeMillis()}.csv")
+                                createDocumentLauncher.launch("EuroLog_${System.currentTimeMillis()}.csv")
                             }) { Text("CP949 (Excel 2003 Compatible)") }
                         }
                     )
@@ -115,14 +117,22 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
-                        val bottomBarRoutes = listOf("main", "history", "reconcile", "settings")
+                        val bottomBarRoutes = listOf(
+                            "bills", "coins", "history", "reconcile?wallet={wallet}", "settings"
+                        )
                         if (currentRoute in bottomBarRoutes) {
                             NavigationBar {
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                                    label = { Text("Home") },
-                                    selected = currentRoute == "main",
-                                    onClick = { navController.navigate("main") }
+                                    label = { Text("BillLog") },
+                                    selected = currentRoute == "bills",
+                                    onClick = { navController.navigate("bills") }
+                                )
+                                NavigationBarItem(
+                                    icon = { Icon(Icons.Default.Paid, contentDescription = "CoinLog") },
+                                    label = { Text("CoinLog") },
+                                    selected = currentRoute == "coins",
+                                    onClick = { navController.navigate("coins") }
                                 )
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.History, contentDescription = "History") },
@@ -133,8 +143,8 @@ class MainActivity : ComponentActivity() {
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.Tune, contentDescription = "Reconcile") },
                                     label = { Text("Reconcile") },
-                                    selected = currentRoute == "reconcile",
-                                    onClick = { navController.navigate("reconcile") }
+                                    selected = currentRoute == "reconcile?wallet={wallet}",
+                                    onClick = { navController.navigate("reconcile?wallet=BILLS") }
                                 )
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
@@ -148,27 +158,51 @@ class MainActivity : ComponentActivity() {
                 ) { padding ->
                     NavHost(
                         navController = navController,
-                        startDestination = "main",
+                        startDestination = "bills",
                         modifier = Modifier.padding(padding)
                     ) {
-                        composable("main") {
+                        composable("bills") {
                             LaunchedEffect(Unit) {
-                                if (!viewModel.hasInitialTransaction()) {
-                                    navController.navigate("reconcile")
+                                if (!viewModel.hasInitialTransaction(CashWallet.BILLS)) {
+                                    navController.navigate("reconcile?wallet=BILLS")
                                 }
                             }
                             MainScreen(
                                 viewModel = viewModel,
+                                wallet = CashWallet.BILLS,
                                 onSave = { type ->
                                     val fusedLocationClient = LocationServices.getFusedLocationProviderClient(this@MainActivity)
                                     if (ActivityCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                                         fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-                                            viewModel.saveTransaction(type, location?.latitude, location?.longitude)
+                                            viewModel.saveTransaction(type, CashWallet.BILLS, location?.latitude, location?.longitude)
                                         }.addOnFailureListener {
-                                            viewModel.saveTransaction(type, null, null)
+                                            viewModel.saveTransaction(type, CashWallet.BILLS, null, null)
                                         }
                                     } else {
-                                        viewModel.saveTransaction(type, null, null)
+                                        viewModel.saveTransaction(type, CashWallet.BILLS, null, null)
+                                    }
+                                }
+                            )
+                        }
+                        composable("coins") {
+                            LaunchedEffect(Unit) {
+                                if (!viewModel.hasInitialTransaction(CashWallet.COINS)) {
+                                    navController.navigate("reconcile?wallet=COINS")
+                                }
+                            }
+                            MainScreen(
+                                viewModel = viewModel,
+                                wallet = CashWallet.COINS,
+                                onSave = { type ->
+                                    val fusedLocationClient = LocationServices.getFusedLocationProviderClient(this@MainActivity)
+                                    if (ActivityCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                                        fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                                            viewModel.saveTransaction(type, CashWallet.COINS, location?.latitude, location?.longitude)
+                                        }.addOnFailureListener {
+                                            viewModel.saveTransaction(type, CashWallet.COINS, null, null)
+                                        }
+                                    } else {
+                                        viewModel.saveTransaction(type, CashWallet.COINS, null, null)
                                     }
                                 }
                             )
@@ -193,12 +227,26 @@ class MainActivity : ComponentActivity() {
                                 onNavigateBack = { navController.popBackStack() }
                             )
                         }
-                        composable("reconcile") {
+                        composable(
+                            route = "reconcile?wallet={wallet}",
+                            arguments = listOf(
+                                navArgument("wallet") {
+                                    type = NavType.StringType
+                                    defaultValue = CashWallet.BILLS.name
+                                }
+                            )
+                        ) { backStackEntry ->
+                            val wallet = CashWallet.valueOf(
+                                backStackEntry.arguments?.getString("wallet") ?: CashWallet.BILLS.name
+                            )
                             AdjustmentScreen(
                                 viewModel = viewModel,
-                                onAdjustmentComplete = { 
-                                    navController.navigate("main") {
-                                        popUpTo("reconcile") { inclusive = true }
+                                initialWallet = wallet,
+                                onAdjustmentComplete = { wallet ->
+                                    navController.navigate(
+                                        if (wallet == CashWallet.BILLS) "bills" else "coins"
+                                    ) {
+                                        popUpTo("reconcile?wallet={wallet}") { inclusive = true }
                                     }
                                 }
                             )

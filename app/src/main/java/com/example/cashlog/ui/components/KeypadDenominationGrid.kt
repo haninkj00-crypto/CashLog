@@ -15,19 +15,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.model.Denomination
-import java.text.NumberFormat
-import java.util.*
+import com.example.cashlog.util.formatEuroCents
 
 @Composable
 fun KeypadDenominationGrid(
     counts: Map<Denomination, Int>,
     onCountChange: (Denomination, Int) -> Unit,
+    wallet: CashWallet = CashWallet.BILLS,
     modifier: Modifier = Modifier,
     diffs: Map<Denomination, Int>? = null
 ) {
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.KOREA)
-
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = modifier.fillMaxWidth(),
@@ -35,14 +34,13 @@ fun KeypadDenominationGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(Denomination.values()) { denom ->
+        items(Denomination.forWallet(wallet)) { denom ->
             val count = counts[denom] ?: 0
             val diff = diffs?.get(denom)
             KeypadDenominationCard(
                 denomination = denom,
                 count = count,
                 onCountChange = { onCountChange(denom, it) },
-                currencyFormatter = currencyFormatter,
                 diff = diff
             )
         }
@@ -54,7 +52,6 @@ fun KeypadDenominationCard(
     denomination: Denomination,
     count: Int,
     onCountChange: (Int) -> Unit,
-    currencyFormatter: NumberFormat,
     diff: Int? = null
 ) {
     var textValue by remember(count) { mutableStateOf(count.toString()) }
@@ -106,7 +103,7 @@ fun KeypadDenominationCard(
             )
 
             Text(
-                text = currencyFormatter.format(denomination.faceValue.toLong() * count),
+                text = formatEuroCents(denomination.faceValueCents.toLong() * count),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center

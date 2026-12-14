@@ -18,38 +18,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.cashlog.CashLogViewModel
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.model.Denomination
 import com.example.cashlog.model.TransactionType
 import com.example.cashlog.ui.theme.IncomeRed
 import com.example.cashlog.ui.theme.ExpenseBlue
-import java.text.NumberFormat
-import java.util.*
+import com.example.cashlog.util.formatEuroCents
 
 @Composable
 fun MainScreen(
     viewModel: CashLogViewModel,
-    onSave: (TransactionType) -> Unit
+    onSave: (TransactionType) -> Unit,
+    wallet: CashWallet = CashWallet.BILLS
 ) {
     val walletState by viewModel.walletState.collectAsState()
     val pendingCounts by viewModel.pendingCounts.collectAsState()
-    val memo by viewModel.memo.collectAsState()
+    val memos by viewModel.memos.collectAsState()
+    val memo = memos[wallet] ?: ""
     
     var walletTotal = 0L
-    for (denom in Denomination.values()) {
-        walletTotal += denom.faceValue.toLong() * (walletState[denom] ?: 0)
+    for (denom in Denomination.forWallet(wallet)) {
+        walletTotal += denom.faceValueCents.toLong() * (walletState[denom] ?: 0)
     }
     
     var pendingTotal = 0L
-    for (denom in Denomination.values()) {
-        pendingTotal += denom.faceValue.toLong() * (pendingCounts[denom] ?: 0)
+    for (denom in Denomination.forWallet(wallet)) {
+        pendingTotal += denom.faceValueCents.toLong() * (pendingCounts[denom] ?: 0)
     }
     
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.KOREA)
     var showInventory by remember { mutableStateOf(false) }
 
-    val willBeNegative = Denomination.values().any { denom ->
+    val willBeNegative = Denomination.forWallet(wallet).any { denom ->
         val currentCount = walletState[denom] ?: 0
         val pendingCount = pendingCounts[denom] ?: 0
         currentCount - pendingCount < 0
@@ -66,7 +66,7 @@ fun MainScreen(
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Wallet total: ${currencyFormatter.format(walletTotal)}",
+                        text = "${wallet.label} total: ${formatEuroCents(walletTotal)}",
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -83,8 +83,7 @@ fun MainScreen(
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
-                        // Show all 9 in a small summary
-                        Denomination.values().toList().chunked(3).forEach { rowDenoms ->
+                        Denomination.forWallet(wallet).chunked(3).forEach { rowDenoms ->
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 rowDenoms.forEach { d ->
                                     Text(
@@ -100,7 +99,6 @@ fun MainScreen(
             }
         }
 
-        // §4: 3x3 Grid of Denominations
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier
@@ -110,14 +108,13 @@ fun MainScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(Denomination.values()) { denom ->
+            items(Denomination.forWallet(wallet)) { denom ->
                 val count = pendingCounts[denom] ?: 0
                 DenominationCard(
                     denomination = denom,
                     count = count,
                     onIncrement = { viewModel.incrementPending(denom) },
                     onDecrement = { viewModel.decrementPending(denom) },
-                    currencyFormatter = currencyFormatter
                 )
             }
         }
@@ -141,7 +138,7 @@ fun MainScreen(
             color = MaterialTheme.colorScheme.secondaryContainer
         ) {
             Text(
-                text = "Pending total: ${currencyFormatter.format(pendingTotal)}",
+                text = "Pending total: ${formatEuroCents(pendingTotal)}",
                 modifier = Modifier.padding(16.dp),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
@@ -150,7 +147,7 @@ fun MainScreen(
 
         TextField(
             value = memo,
-            onValueChange = { viewModel.updateMemo(it) },
+            onValueChange = { viewModel.updateMemo(wallet, it) },
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Memo (optional)") },
             singleLine = true
@@ -181,7 +178,7 @@ fun MainScreen(
         }
         
         TextButton(
-            onClick = { viewModel.clearPending() },
+            onClick = { viewModel.clearPending(wallet) },
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
                 .padding(bottom = 16.dp)
@@ -197,7 +194,6 @@ fun DenominationCard(
     count: Int,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
-    currencyFormatter: NumberFormat
 ) {
     Card(
         modifier = Modifier
@@ -227,7 +223,7 @@ fun DenominationCard(
 
             // Value at bottom
             Text(
-                text = currencyFormatter.format(denomination.faceValue.toLong() * count),
+                text = formatEuroCents(denomination.faceValueCents.toLong() * count),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 8.dp),

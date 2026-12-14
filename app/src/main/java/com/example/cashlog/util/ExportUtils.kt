@@ -3,6 +3,7 @@ package com.example.cashlog.util
 import android.content.Context
 import android.net.Uri
 import com.example.cashlog.model.CashTransaction
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.model.Denomination
 import com.example.cashlog.model.TransactionType
 import java.nio.charset.Charset
@@ -15,15 +16,16 @@ object ExportUtils {
         val sb = StringBuilder()
         val dateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
 
-        sb.append("timestamp,type,is_adjustment,")
+        sb.append("timestamp,wallet,type,is_adjustment,")
         for (denom in Denomination.values()) {
             sb.append(denom.name).append(",")
         }
-        sb.append("total,memo,lat,lon\n")
+        sb.append("total_cents,memo,lat,lon\n")
 
         val sorted = transactions.sortedByDescending { it.timestamp }
         for (tx in sorted) {
             sb.append(dateFormatter.format(Date(tx.timestamp))).append(",")
+            sb.append(tx.counts.keys.firstOrNull()?.wallet?.label ?: CashWallet.BILLS.label).append(",")
             sb.append(tx.type.name).append(",")
             
             val isAdjustment = tx.type == TransactionType.ADJUSTMENT || tx.type == TransactionType.INITIAL

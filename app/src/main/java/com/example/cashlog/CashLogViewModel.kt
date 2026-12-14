@@ -7,6 +7,7 @@ import com.example.cashlog.data.AppDatabase
 import com.example.cashlog.data.SettingsRepository
 import com.example.cashlog.data.WalletRepository
 import com.example.cashlog.model.CashTransaction
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.model.Denomination
 import com.example.cashlog.model.TransactionType
 import kotlinx.coroutines.flow.*
@@ -23,6 +24,7 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
     
     val allTransactions: StateFlow<List<CashTransaction>>
     val walletState: StateFlow<Map<Denomination, Int>>
+    val defaultAdjustmentPresets: Flow<Map<CashWallet, Map<Denomination, Int>>>
     val defaultAdjustmentPreset: Flow<Map<Denomination, Int>>
 
     // History Filters
@@ -43,8 +45,8 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
     )
     val pendingCounts: StateFlow<Map<Denomination, Int>> = _pendingCounts.asStateFlow()
 
-    private val _memo = MutableStateFlow("")
-    val memo: StateFlow<String> = _memo.asStateFlow()
+    private val _memos = MutableStateFlow(CashWallet.values().associateWith { "" })
+    val memos: StateFlow<Map<CashWallet, String>> = _memos.asStateFlow()
 
     private val _uiEvent = MutableSharedFlow<UiEvent>()
     val uiEvent = _uiEvent.asSharedFlow()
@@ -66,7 +68,10 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope, SharingStarted.WhileSubscribed(5000), Denomination.values().associateWith { 0 }
         )
 
-        defaultAdjustmentPreset = settingsRepository.defaultAdjustmentPreset
+        defaultAdjustmentPresets = settingsRepository.defaultAdjustmentPresets
+        defaultAdjustmentPreset = defaultAdjustmentPresets.map { presets ->
+            presets[CashWallet.BILLS] ?: emptyMap()
+        }
 
         filteredTransactions = combine(
             allTransactions,
@@ -85,9 +90,12 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
                     txs.filter { it.timestamp >= todayStart }
                 }
                 HistoryFilterType.SINCE_ADJUSTMENT -> {
-                    val lastReset = txs.filter { it.type == TransactionType.INITIAL || it.type == TransactionType.ADJUSTMENT }
-                        .maxByOrNull { it.timestamp }?.timestamp ?: 0L
-                    txs.filter { it.timestamp >= lastReset }
+                    // BillLog and CoinLog are reconciled separately
+                    val lastReset = txs
+                        .filter { it.type == TransactionType.INITIAL || it.type == TransactionType.ADJUSTMENT }
+                        .groupBy { it.counts.keys.firstOrNull()?.wallet }
+                        .mapValues { entry -> entry.value.maxOf { it.timestamp } }
+                    txs.filter { it.timestamp >= (lastReset[it.counts.keys.firstOrNull()?.wallet] ?: 0L) }
                 }
                 HistoryFilterType.ALL_TIME -> {
                     txs
@@ -137,27 +145,58 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setPendingCounts(counts: Map<Denomination, Int>, wallet: CashWallet) {
+        val updatedCounts = _pendingCounts.value.toMutableMap()
+        Denomination.forWallet(wallet).forEach { denomination ->
+            updatedCounts[denomination] = counts[denomination] ?: 0
+        }
+        _pendingCounts.value = updatedCounts
+    }
+
     fun setPendingCounts(counts: Map<Denomination, Int>) {
         _pendingCounts.value = counts
     }
 
-    fun clearPending() {
-        _pendingCounts.value = Denomination.values().associateWith { 0 }
-        _memo.value = ""
+    fun clearPending(wallet: CashWallet? = null) {
+        val updatedCounts = _pendingCounts.value.toMutableMap()
+        val wallets = wallet?.let(::listOf) ?: CashWallet.values().toList()
+        wallets.forEach { selectedWallet ->
+            Denomination.forWallet(selectedWallet).forEach { updatedCounts[it] = 0 }
+        }
+        _pendingCounts.value = updatedCounts
+        _memos.value = _memos.value.toMutableMap().apply {
+            wallets.forEach { this[it] = "" }
+        }
+    }
+
+    fun updateMemo(wallet: CashWallet, newMemo: String) {
+        _memos.value = _memos.value.toMutableMap().apply { this[wallet] = newMemo }
     }
 
     fun updateMemo(newMemo: String) {
-        _memo.value = newMemo
+        updateMemo(CashWallet.BILLS, newMemo)
     }
 
-    fun saveTransaction(type: TransactionType, lat: Double? = null, lon: Double? = null) {
-        val counts = _pendingCounts.value
+    fun saveTransaction(
+        type: TransactionType,
+        wallet: CashWallet,
+        lat: Double? = null,
+        lon: Double? = null,
+        onSaved: (() -> Unit)? = null
+    ) {
+        val counts = Denomination.forWallet(wallet).associateWith { denomination ->
+            _pendingCounts.value[denomination] ?: 0
+        }
         var total = 0L
         for (entry in counts.entries) {
-            total += entry.key.faceValue.toLong() * entry.value
+            total += entry.key.faceValueCents.toLong() * entry.value
         }
         
-        if (total == 0L) return
+        // A zero INITIAL setup is valid (e.g. no coins yet). Other zero-total saves are not recorded.
+        if (type != TransactionType.INITIAL && total == 0L) {
+            onSaved?.invoke()
+            return
+        }
 
         viewModelScope.launch {
             val transaction = CashTransaction(
@@ -165,14 +204,19 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
                 type = type,
                 counts = counts,
                 total = total,
-                memo = _memo.value.ifBlank { null },
+                memo = _memos.value[wallet]?.ifBlank { null },
                 lat = lat,
                 lon = lon
             )
             repository.insertTransaction(transaction)
-            clearPending()
+            clearPending(wallet)
+            onSaved?.invoke()
             _uiEvent.emit(UiEvent.ShowUndoSnackbar(transaction.id))
         }
+    }
+
+    fun saveTransaction(type: TransactionType, lat: Double? = null, lon: Double? = null) {
+        saveTransaction(type, CashWallet.BILLS, lat, lon)
     }
 
     fun undoTransaction(transactionId: String) {
@@ -193,14 +237,22 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    suspend fun hasInitialTransaction(): Boolean {
-        return repository.hasInitialTransaction()
+    suspend fun hasInitialTransaction(wallet: CashWallet? = null): Boolean {
+        val transactions = repository.getAllTransactionsSnapshot()
+        return transactions.any { transaction ->
+            transaction.type == TransactionType.INITIAL &&
+                (wallet == null || transaction.counts.keys.any { it.wallet == wallet })
+        }
+    }
+
+    fun saveDefaultAdjustmentPreset(wallet: CashWallet, preset: Map<Denomination, Int>) {
+        viewModelScope.launch {
+            settingsRepository.saveDefaultAdjustmentPreset(wallet, preset)
+        }
     }
 
     fun saveDefaultAdjustmentPreset(preset: Map<Denomination, Int>) {
-        viewModelScope.launch {
-            settingsRepository.saveDefaultAdjustmentPreset(preset)
-        }
+        saveDefaultAdjustmentPreset(CashWallet.BILLS, preset)
     }
     suspend fun getAllTransactionsSnapshot(): List<CashTransaction> {
         return repository.getAllTransactionsSnapshot()

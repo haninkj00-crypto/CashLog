@@ -4,46 +4,59 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.model.Denomination
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
+import java.util.Locale
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+private val Context.dataStore by preferencesDataStore(name = "eurolog_settings")
 
 class SettingsRepository(private val context: Context) {
 
-    private val DEFAULT_ADJUSTMENT_PRESET_KEY = stringPreferencesKey("default_adjustment_preset")
-
-    val defaultAdjustmentPreset: Flow<Map<Denomination, Int>> = context.dataStore.data
+    val defaultAdjustmentPresets: Flow<Map<CashWallet, Map<Denomination, Int>>> = context.dataStore.data
         .map { preferences ->
-            val jsonString = preferences[DEFAULT_ADJUSTMENT_PRESET_KEY] ?: "{}"
-            parseJsonToMap(jsonString)
+            CashWallet.values().associateWith { wallet ->
+                val key = stringPreferencesKey("default_adjustment_preset_${wallet.name.lowercase(Locale.ROOT)}")
+                parseJsonToMap(preferences[key] ?: "{}", wallet)
+            }
         }
 
-    suspend fun saveDefaultAdjustmentPreset(preset: Map<Denomination, Int>) {
+    val defaultAdjustmentPreset: Flow<Map<Denomination, Int>> = defaultAdjustmentPresets.map { presets ->
+        presets[CashWallet.BILLS] ?: emptyMap()
+    }
+
+    suspend fun saveDefaultAdjustmentPreset(wallet: CashWallet, preset: Map<Denomination, Int>) {
         val jsonString = mapToJson(preset)
         context.dataStore.edit { preferences ->
-            preferences[DEFAULT_ADJUSTMENT_PRESET_KEY] = jsonString
+            val key = stringPreferencesKey("default_adjustment_preset_${wallet.name.lowercase(Locale.ROOT)}")
+            preferences[key] = jsonString
         }
     }
 
-   private fun parseJsonToMap(jsonString: String): Map<Denomination, Int> {
-       val map = Denomination.values().associateWith { 0 }.toMutableMap()
-       try {
-           val json = JSONObject(jsonString)
-           val keys = json.keys()
-           while (keys.hasNext()) {
-               val key = keys.next()
-               val denom = Denomination.valueOf(key)
-               val count = json.getInt(key)
-               map[denom] = count
-           }
-       } catch (e: Exception) {
-           // Keep the all-zero defaults if parsing fails
-       }
-       return map
-   }
+    suspend fun saveDefaultAdjustmentPreset(preset: Map<Denomination, Int>) {
+        saveDefaultAdjustmentPreset(CashWallet.BILLS, preset)
+    }
+
+    private fun parseJsonToMap(jsonString: String, wallet: CashWallet): Map<Denomination, Int> {
+        val map = Denomination.forWallet(wallet).associateWith { 0 }.toMutableMap()
+        try {
+            val json = JSONObject(jsonString)
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val denomination = Denomination.valueOf(key)
+                if (denomination.wallet == wallet) {
+                    map[denomination] = json.getInt(key)
+                }
+            }
+        } catch (e: Exception) {
+            // Keep the all-zero defaults if parsing fails.
+        }
+        return map
+    }
+
     private fun mapToJson(map: Map<Denomination, Int>): String {
         val json = JSONObject()
         map.forEach { (denom, count) ->

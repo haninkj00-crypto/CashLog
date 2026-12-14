@@ -20,13 +20,14 @@ import androidx.compose.ui.unit.dp
 import com.example.cashlog.CashLogViewModel
 import com.example.cashlog.HistoryFilterType
 import com.example.cashlog.model.CashTransaction
+import com.example.cashlog.model.CashWallet
 import com.example.cashlog.model.Denomination
 import com.example.cashlog.model.TransactionType
 import com.example.cashlog.ui.theme.IncomeRed
 import com.example.cashlog.ui.theme.ExpenseBlue
-import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.*
+import com.example.cashlog.util.formatEuroCents
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,7 +38,6 @@ fun HistoryScreen(
 ) {
     val transactions by viewModel.filteredTransactions.collectAsState()
     val filterType by viewModel.historyFilterType.collectAsState()
-    val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.KOREA)
     val dateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
 
     Scaffold(
@@ -85,7 +85,6 @@ fun HistoryScreen(
                 items(transactions) { tx ->
                     TransactionItem(
                         transaction = tx,
-                        currencyFormatter = currencyFormatter,
                         dateFormatter = dateFormatter,
                         onClick = { onEditTransaction(tx.id) }
                     )
@@ -99,12 +98,12 @@ fun HistoryScreen(
 @Composable
 fun TransactionItem(
     transaction: CashTransaction,
-    currencyFormatter: NumberFormat,
     dateFormatter: SimpleDateFormat,
     onClick: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     val isAdjustment = transaction.type == TransactionType.ADJUSTMENT || transaction.type == TransactionType.INITIAL
+    val wallet = transaction.counts.keys.firstOrNull()?.wallet ?: CashWallet.BILLS
 
     Column(
         modifier = Modifier
@@ -133,7 +132,7 @@ fun TransactionItem(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = dateFormatter.format(Date(transaction.timestamp)),
+                    text = "${wallet.label} · ${dateFormatter.format(Date(transaction.timestamp))}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
@@ -150,9 +149,9 @@ fun TransactionItem(
             Text(
                 text = if (isAdjustment) {
                     val prefix = if (transaction.total > 0) "Net: +" else if (transaction.total < 0) "Net: " else "Net: "
-                    "$prefix${currencyFormatter.format(transaction.total)}"
+                    "$prefix${formatEuroCents(transaction.total)}"
                 } else {
-                    currencyFormatter.format(transaction.total)
+                    formatEuroCents(transaction.total)
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = when {
@@ -171,7 +170,7 @@ fun TransactionItem(
         if (expanded) {
             Spacer(modifier = Modifier.height(8.dp))
             
-            for (denom in Denomination.values()) {
+            for (denom in Denomination.forWallet(wallet)) {
                 val count = transaction.counts[denom] ?: 0
                 if (count != 0) {
                     Row(modifier = Modifier.fillMaxWidth().padding(start = 32.dp)) {
@@ -188,7 +187,7 @@ fun TransactionItem(
                             } else Color.Unspecified
                         )
                         Spacer(modifier = Modifier.width(16.dp))
-                        Text(text = currencyFormatter.format(denom.faceValue.toLong() * count))
+                        Text(text = formatEuroCents(denom.faceValueCents.toLong() * count))
                     }
                 }
             }

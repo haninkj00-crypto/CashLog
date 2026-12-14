@@ -21,7 +21,7 @@ abstract class AppDatabase : RoomDatabase() {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "cashlog_database"
+                    "eurolog_database"
                 ).build()
                 INSTANCE = instance
                 instance

@@ -6,49 +6,41 @@ import org.junit.Test
 class DenominationTest {
 
     @Test
-    fun testFaceValuesMatchSpec() {
-        assertEquals(50000, Denomination.W50000.faceValue)
-        assertEquals(10000, Denomination.W10000.faceValue)
-        assertEquals(5000, Denomination.W5000.faceValue)
-        assertEquals(1000, Denomination.W1000.faceValue)
-        assertEquals(500, Denomination.C500.faceValue)
-        assertEquals(100, Denomination.C100.faceValue)
-        assertEquals(10, Denomination.C10_OLD.faceValue)
-        assertEquals(50, Denomination.C50.faceValue)
-        assertEquals(10, Denomination.C10_NEW.faceValue)
+    fun euroFaceValuesAreStoredAsCents() {
+        assertEquals(50000, Denomination.BILL_500_EUR.faceValueCents)
+        assertEquals(20000, Denomination.BILL_200_EUR.faceValueCents)
+        assertEquals(10000, Denomination.BILL_100_EUR.faceValueCents)
+        assertEquals(5000, Denomination.BILL_50_EUR.faceValueCents)
+        assertEquals(2000, Denomination.BILL_20_EUR.faceValueCents)
+        assertEquals(1000, Denomination.BILL_10_EUR.faceValueCents)
+        assertEquals(500, Denomination.BILL_5_EUR.faceValueCents)
+        assertEquals(200, Denomination.COIN_2_EUR.faceValueCents)
+        assertEquals(100, Denomination.COIN_1_EUR.faceValueCents)
+        assertEquals(50, Denomination.COIN_50_CENT.faceValueCents)
+        assertEquals(20, Denomination.COIN_20_CENT.faceValueCents)
+        assertEquals(10, Denomination.COIN_10_CENT.faceValueCents)
+        assertEquals(5, Denomination.COIN_5_CENT.faceValueCents)
+        assertEquals(2, Denomination.COIN_2_CENT.faceValueCents)
+        assertEquals(1, Denomination.COIN_1_CENT.faceValueCents)
     }
 
     @Test
-    fun testLabelsMatchSpec() {
-        assertEquals("오만원", Denomination.W50000.label)
-        assertEquals("일만원", Denomination.W10000.label)
-        assertEquals("오천원", Denomination.W5000.label)
-        assertEquals("천원", Denomination.W1000.label)
-        assertEquals("오백원", Denomination.C500.label)
-        assertEquals("백원", Denomination.C100.label)
-        assertEquals("구십", Denomination.C10_OLD.label)
-        assertEquals("오십원", Denomination.C50.label)
-        assertEquals("신십", Denomination.C10_NEW.label)
+    fun billAndCoinWalletsHaveIndependentDenominations() {
+        assertEquals(7, Denomination.forWallet(CashWallet.BILLS).size)
+        assertEquals(8, Denomination.forWallet(CashWallet.COINS).size)
+        assertEquals(
+            emptySet<Denomination>(),
+            Denomination.forWallet(CashWallet.BILLS).intersect(
+                Denomination.forWallet(CashWallet.COINS).toSet()
+            )
+        )
     }
 
     @Test
-    fun testNoValueDerivedFromLabels() {
-        assertEquals(10, Denomination.C10_OLD.faceValue)
-        
-        for (denom in Denomination.values()) {
-            val labelValue = when (denom.label) {
-                "오만원" -> 50000
-                "일만원" -> 10000
-                "오천원" -> 5000
-                "천원" -> 1000
-                "오백원" -> 500
-                "백원" -> 100
-                "구십" -> 10 // NOT 90
-                "오십원" -> 50
-                "신십" -> 10
-                else -> -1
-            }
-            assertEquals("Logic must match explicit mapping for ${denom.name}", labelValue, denom.faceValue)
-        }
+    fun coinDenominationsIncludeOneCentIncrements() {
+        assertEquals(
+            listOf(200, 100, 50, 20, 10, 5, 2, 1),
+            Denomination.forWallet(CashWallet.COINS).map { it.faceValueCents }
+        )
     }
 }
