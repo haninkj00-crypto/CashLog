@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.*
 
-enum class HistoryFilterType { TODAY, SINCE_ADJUSTMENT, ALL_TIME, MANUAL }
+enum class HistoryFilterType { TODAY, SINCE_ADJUSTMENT, LAST_CLOSING, ALL_TIME, MANUAL }
 enum class SortOrder { ASCENDING, DESCENDING }
 
 class CashLogViewModel(application: Application) : AndroidViewModel(application) {
@@ -63,7 +63,7 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
         )
         
         walletState = repository.getWalletState().stateIn(
-            viewModelScope, SharingStarted.WhileSubscribed(5000), Denomination.values().associateWith { 0 }
+            viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap()
         )
 
         defaultAdjustmentPreset = settingsRepository.defaultAdjustmentPreset
@@ -88,6 +88,18 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
                     val lastReset = txs.filter { it.type == TransactionType.INITIAL || it.type == TransactionType.ADJUSTMENT }
                         .maxByOrNull { it.timestamp }?.timestamp ?: 0L
                     txs.filter { it.timestamp >= lastReset }
+                }
+                HistoryFilterType.LAST_CLOSING -> {
+                    // After the previous reconcile, up to and including the latest one
+                    val marks = txs
+                        .filter { it.type == TransactionType.INITIAL || it.type == TransactionType.ADJUSTMENT }
+                        .groupBy { Unit }
+                        .mapValues { entry -> entry.value.map { it.timestamp }.sortedDescending() }
+                    txs.filter { tx ->
+                        val times = marks[Unit]
+                        times != null && tx.timestamp <= times[0] &&
+                            tx.timestamp > (times.getOrNull(1) ?: Long.MIN_VALUE)
+                    }
                 }
                 HistoryFilterType.ALL_TIME -> {
                     txs
@@ -157,7 +169,7 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
             total += entry.key.faceValue.toLong() * entry.value
         }
         
-        if (total == 0L) return
+        if (counts.values.all { it == 0 }) return
 
         viewModelScope.launch {
             val transaction = CashTransaction(

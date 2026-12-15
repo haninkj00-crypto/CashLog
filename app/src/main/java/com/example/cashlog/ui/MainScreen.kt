@@ -49,7 +49,8 @@ fun MainScreen(
     val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.KOREA)
     var showInventory by remember { mutableStateOf(false) }
 
-    val willBeNegative = Denomination.values().any { denom ->
+    // Empty map means the balance is not loaded yet
+    val willBeNegative = walletState.isNotEmpty() && Denomination.values().any { denom ->
         val currentCount = walletState[denom] ?: 0
         val pendingCount = pendingCounts[denom] ?: 0
         currentCount - pendingCount < 0

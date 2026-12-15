@@ -1,6 +1,8 @@
 package com.example.cashlog.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,6 +41,30 @@ fun HistoryScreen(
     val filterType by viewModel.historyFilterType.collectAsState()
     val currencyFormatter = NumberFormat.getCurrencyInstance(Locale.KOREA)
     val dateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    var showRangePicker by remember { mutableStateOf(false) }
+
+    if (showRangePicker) {
+        val rangeState = rememberDateRangePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showRangePicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = rangeState.selectedStartDateMillis != null,
+                    onClick = {
+                        val first = rangeState.selectedStartDateMillis!!
+                        val last = rangeState.selectedEndDateMillis ?: first
+                        viewModel.setManualDateRange(localDay(first, false), localDay(last, true))
+                        showRangePicker = false
+                    }
+                ) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRangePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DateRangePicker(state = rangeState, modifier = Modifier.weight(1f))
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -60,6 +86,7 @@ fun HistoryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -72,6 +99,7 @@ fun HistoryScreen(
                                 when (type) {
                                     HistoryFilterType.TODAY -> "Today"
                                     HistoryFilterType.SINCE_ADJUSTMENT -> "Since Reconcile"
+                                    HistoryFilterType.LAST_CLOSING -> "Last Closing"
                                     HistoryFilterType.ALL_TIME -> "All Time"
                                     else -> type.name
                                 }
@@ -79,6 +107,11 @@ fun HistoryScreen(
                         }
                     )
                 }
+                FilterChip(
+                    selected = filterType == HistoryFilterType.MANUAL,
+                    onClick = { showRangePicker = true },
+                    label = { Text("Select") }
+                )
             }
 
             LazyColumn(modifier = Modifier.weight(1f)) {
@@ -209,4 +242,16 @@ fun TransactionItem(
             }
         }
     }
+}
+
+// The picker returns UTC midnight; convert to the phone's own start or end of that day
+private fun localDay(utcMillis: Long, endOfDay: Boolean): Long {
+    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }
+    val local = Calendar.getInstance().apply {
+        clear()
+        set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH))
+    }
+    if (!endOfDay) return local.timeInMillis
+    local.add(Calendar.DATE, 1)
+    return local.timeInMillis - 1
 }

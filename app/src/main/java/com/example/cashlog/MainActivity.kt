@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -72,6 +73,13 @@ class MainActivity : ComponentActivity() {
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = navBackStackEntry?.destination?.route
                 var showExportDialog by remember { mutableStateOf(false) }
+                // Tabs do not pile up: Back goes to the start tab, then exits
+                val openTab: (String) -> Unit = { route ->
+                    navController.navigate(route) {
+                        popUpTo(navController.graph.findStartDestination().id)
+                        launchSingleTop = true
+                    }
+                }
 
                 LaunchedEffect(Unit) {
                     viewModel.uiEvent.collectLatest { event ->
@@ -122,25 +130,25 @@ class MainActivity : ComponentActivity() {
                                     icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
                                     label = { Text("Home") },
                                     selected = currentRoute == "main",
-                                    onClick = { navController.navigate("main") }
+                                    onClick = { openTab("main") }
                                 )
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.History, contentDescription = "History") },
                                     label = { Text("History") },
                                     selected = currentRoute == "history",
-                                    onClick = { navController.navigate("history") }
+                                    onClick = { openTab("history") }
                                 )
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.Tune, contentDescription = "Reconcile") },
                                     label = { Text("Reconcile") },
                                     selected = currentRoute == "reconcile",
-                                    onClick = { navController.navigate("reconcile") }
+                                    onClick = { openTab("reconcile") }
                                 )
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
                                     label = { Text("Settings") },
                                     selected = currentRoute == "settings",
-                                    onClick = { navController.navigate("settings") }
+                                    onClick = { openTab("settings") }
                                 )
                             }
                         }
@@ -199,6 +207,7 @@ class MainActivity : ComponentActivity() {
                                 onAdjustmentComplete = { 
                                     navController.navigate("main") {
                                         popUpTo("reconcile") { inclusive = true }
+                                        launchSingleTop = true
                                     }
                                 }
                             )
