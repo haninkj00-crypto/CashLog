@@ -49,7 +49,8 @@ fun MainScreen(
     
     var showInventory by remember { mutableStateOf(false) }
 
-    val willBeNegative = Denomination.forWallet(wallet).any { denom ->
+    // Empty map means the balance is not loaded yet
+    val willBeNegative = walletState.isNotEmpty() && Denomination.forWallet(wallet).any { denom ->
         val currentCount = walletState[denom] ?: 0
         val pendingCount = pendingCounts[denom] ?: 0
         currentCount - pendingCount < 0

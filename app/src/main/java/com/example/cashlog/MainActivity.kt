@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -74,6 +75,13 @@ class MainActivity : ComponentActivity() {
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = navBackStackEntry?.destination?.route
                 var showExportDialog by remember { mutableStateOf(false) }
+                // Tabs do not pile up: Back goes to the start tab, then exits
+                val openTab: (String) -> Unit = { route ->
+                    navController.navigate(route) {
+                        popUpTo(navController.graph.findStartDestination().id)
+                        launchSingleTop = true
+                    }
+                }
 
                 LaunchedEffect(Unit) {
                     viewModel.uiEvent.collectLatest { event ->
@@ -126,31 +134,31 @@ class MainActivity : ComponentActivity() {
                                     icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
                                     label = { Text("BillLog") },
                                     selected = currentRoute == "bills",
-                                    onClick = { navController.navigate("bills") }
+                                    onClick = { openTab("bills") }
                                 )
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.Paid, contentDescription = "CoinLog") },
                                     label = { Text("CoinLog") },
                                     selected = currentRoute == "coins",
-                                    onClick = { navController.navigate("coins") }
+                                    onClick = { openTab("coins") }
                                 )
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.History, contentDescription = "History") },
                                     label = { Text("History") },
                                     selected = currentRoute == "history",
-                                    onClick = { navController.navigate("history") }
+                                    onClick = { openTab("history") }
                                 )
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.Tune, contentDescription = "Reconcile") },
                                     label = { Text("Reconcile") },
                                     selected = currentRoute == "reconcile?wallet={wallet}",
-                                    onClick = { navController.navigate("reconcile?wallet=BILLS") }
+                                    onClick = { openTab("reconcile?wallet=BILLS") }
                                 )
                                 NavigationBarItem(
                                     icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
                                     label = { Text("Settings") },
                                     selected = currentRoute == "settings",
-                                    onClick = { navController.navigate("settings") }
+                                    onClick = { openTab("settings") }
                                 )
                             }
                         }
@@ -187,7 +195,9 @@ class MainActivity : ComponentActivity() {
                         composable("coins") {
                             LaunchedEffect(Unit) {
                                 if (!viewModel.hasInitialTransaction(CashWallet.COINS)) {
-                                    navController.navigate("reconcile?wallet=COINS")
+                                    navController.navigate("reconcile?wallet=COINS") {
+                                        popUpTo("coins") { inclusive = true }
+                                    }
                                 }
                             }
                             MainScreen(
@@ -247,6 +257,7 @@ class MainActivity : ComponentActivity() {
                                         if (wallet == CashWallet.BILLS) "bills" else "coins"
                                     ) {
                                         popUpTo("reconcile?wallet={wallet}") { inclusive = true }
+                                        launchSingleTop = true
                                     }
                                 }
                             )

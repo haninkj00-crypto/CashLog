@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.*
 
-enum class HistoryFilterType { TODAY, SINCE_ADJUSTMENT, ALL_TIME, MANUAL }
+enum class HistoryFilterType { TODAY, SINCE_ADJUSTMENT, LAST_CLOSING, ALL_TIME, MANUAL }
 enum class SortOrder { ASCENDING, DESCENDING }
 
 class CashLogViewModel(application: Application) : AndroidViewModel(application) {
@@ -65,7 +65,7 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
         )
         
         walletState = repository.getWalletState().stateIn(
-            viewModelScope, SharingStarted.WhileSubscribed(5000), Denomination.values().associateWith { 0 }
+            viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap()
         )
 
         defaultAdjustmentPresets = settingsRepository.defaultAdjustmentPresets
@@ -96,6 +96,18 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
                         .groupBy { it.counts.keys.firstOrNull()?.wallet }
                         .mapValues { entry -> entry.value.maxOf { it.timestamp } }
                     txs.filter { it.timestamp >= (lastReset[it.counts.keys.firstOrNull()?.wallet] ?: 0L) }
+                }
+                HistoryFilterType.LAST_CLOSING -> {
+                    // After the previous reconcile, up to and including the latest one
+                    val marks = txs
+                        .filter { it.type == TransactionType.INITIAL || it.type == TransactionType.ADJUSTMENT }
+                        .groupBy { it.counts.keys.firstOrNull()?.wallet }
+                        .mapValues { entry -> entry.value.map { it.timestamp }.sortedDescending() }
+                    txs.filter { tx ->
+                        val times = marks[tx.counts.keys.firstOrNull()?.wallet]
+                        times != null && tx.timestamp <= times[0] &&
+                            tx.timestamp > (times.getOrNull(1) ?: Long.MIN_VALUE)
+                    }
                 }
                 HistoryFilterType.ALL_TIME -> {
                     txs
@@ -193,7 +205,7 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
         }
         
         // A zero INITIAL setup is valid (e.g. no coins yet). Other zero-total saves are not recorded.
-        if (type != TransactionType.INITIAL && total == 0L) {
+        if (type != TransactionType.INITIAL && counts.values.all { it == 0 }) {
             onSaved?.invoke()
             return
         }
