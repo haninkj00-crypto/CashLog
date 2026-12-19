@@ -90,15 +90,14 @@ class CashLogViewModel(application: Application) : AndroidViewModel(application)
                     txs.filter { it.timestamp >= lastReset }
                 }
                 HistoryFilterType.LAST_CLOSING -> {
-                    // After the previous reconcile, up to and including the latest one
+                    // After the previous reconcile (already booked). The latest reconcile and anything newer stay visible
                     val marks = txs
                         .filter { it.type == TransactionType.INITIAL || it.type == TransactionType.ADJUSTMENT }
                         .groupBy { Unit }
                         .mapValues { entry -> entry.value.map { it.timestamp }.sortedDescending() }
                     txs.filter { tx ->
                         val times = marks[Unit]
-                        times != null && tx.timestamp <= times[0] &&
-                            tx.timestamp > (times.getOrNull(1) ?: Long.MIN_VALUE)
+                        times != null && tx.timestamp > (times.getOrNull(1) ?: Long.MIN_VALUE)
                     }
                 }
                 HistoryFilterType.ALL_TIME -> {
